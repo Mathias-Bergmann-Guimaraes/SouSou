@@ -47,6 +47,7 @@ class PollPage:
     choices: dict[int, str] = field(default_factory=dict)  # only on an edit page
     edited_vote: str | None = None    # only on an edit page
     vote_id: str | None = None        # only on an edit page
+    answers: dict[str, list[str]] = field(default_factory=dict)  # participant -> answer per slot
 
 
 def parse_slot(title: str) -> dt.datetime:
@@ -89,6 +90,24 @@ def parse_poll_page(text: str) -> PollPage:
         if m:
             choices[int(m.group(1))] = radio.get("value", BLANK)
 
+    # Results table: <th>name</th> then one <td headers="M D H"> per slot, coloured by answer.
+    # The vote-form row has inputs in its cells and no name, so it's skipped.
+    answers: dict[str, list[str]] = {}
+    for row in form.find_all("tr"):
+        th, cells = row.find("th"), row.find_all("td", attrs={"headers": True})
+        if th is None or not cells or any(c.find("input") for c in cells):
+            continue
+        # Prefer the row's own edit link ("Zeile bearbeiten: <name>"), the same source as
+        # edit_links, so a row's answers can't end up under a different spelling of the name.
+        link = row.find("a", href=re.compile(r"/vote/[A-Za-z0-9]+"))
+        link_title = link.get("title", "") if link else ""
+        if ":" in link_title:
+            name = link_title.split(":", 1)[1].strip()
+        else:
+            name = " ".join(th.get_text(" ").split())
+        if name:
+            answers[name] = [_cell_answer(c) for c in cells]
+
     edited = form.find("input", attrs={"name": "edited_vote"})
     save = form.find("button", attrs={"name": "save"})
 
@@ -99,7 +118,19 @@ def parse_poll_page(text: str) -> PollPage:
         choices=choices,
         edited_vote=edited["value"] if edited else None,
         vote_id=save.get("value") if save and edited else None,
+        answers=answers,
     )
+
+
+def _cell_answer(cell) -> str:
+    classes = cell.get("class", [])
+    if "bg-success" in classes:
+        return YES
+    if "bg-warning" in classes:
+        return IF_NEED_BE
+    if "bg-danger" in classes:
+        return NO
+    return BLANK
 
 
 def has_time(slot: dt.datetime) -> bool:
@@ -143,6 +174,18 @@ class NuudelPoll:
     async def participants(self) -> list[str]:
         async with aiohttp.ClientSession(headers=HEADERS) as session:
             return list((await self._get(session, self.url)).edit_links)
+
+    async def overview(self) -> tuple[dt.datetime | None, dict[str, str]]:
+        """(next upcoming date or None, {participant: answer for that date}) from one page load."""
+        async with aiohttp.ClientSession(headers=HEADERS) as session:
+            page = await self._get(session, self.url)
+        idx = next_slot(page.slots)
+        if idx is None:
+            return None, {name: BLANK for name in page.edit_links}
+        answers = {name: BLANK for name in page.edit_links}
+        answers.update({name: row[idx] if idx < len(row) else BLANK
+                        for name, row in page.answers.items()})
+        return page.slots[idx], answers
 
     async def vote_next(self, name: str, answer: str = YES) -> tuple[dt.datetime, str]:
         """Set `answer` for `name` on the next upcoming date.

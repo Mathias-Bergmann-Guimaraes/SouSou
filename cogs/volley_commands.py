@@ -1,24 +1,13 @@
 from discord.ext import commands
 from discord import app_commands
-from views.volleyball_view import Volley as VolleyBall, POLL_URL
-from utils.nuudel_utils import NuudelPoll, NuudelError, YES, IF_NEED_BE, NO, has_time
+from views.volleyball_view import (Volley as VolleyBall, VolleyJoinView, POLL_URL, JOINABLE_KEYS,
+                                  name_key, join_embed)
+from utils.nuudel_utils import NuudelPoll, NuudelError
 import discord
 import aiohttp
 import pandas
 import os
 import datetime as dt
-
-# The only poll rows non-devs may change with /volley_join (DISCORD_DEV_ID1 may change any).
-JOINABLE = ["Max W", "Mathias B", "Alexander", "Nicholas B", "Zhiya", "Marian"]
-
-
-def _name_key(name: str) -> str:
-    """Ignore case, dots and extra spaces, so "max w." matches "Max W"."""
-    return " ".join(name.replace(".", " ").split()).casefold()
-
-
-JOINABLE_KEYS = {_name_key(n) for n in JOINABLE}
-
 
 class Volley(commands.Cog):
     losers = ["Max W.", "Nicholas B", "Alexander", "Mathias B"]
@@ -31,6 +20,10 @@ class Volley(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.poll = NuudelPoll(POLL_URL)
+
+    async def cog_load(self):
+        # Keep the buttons of earlier /volley_join forms working after a restart.
+        self.bot.add_view(VolleyJoinView(self.poll))
     
     # /volley
     def volley_embed(self) -> discord. Embed:
@@ -77,50 +70,14 @@ class Volley(commands.Cog):
         await interaction.response.send_message(embed=embed, view=VolleyBall())
 
     # /volley_join
-    @app_commands.command(name="volley_join", description="Sign up for the next volleyball date on nuudel")
-    @app_commands.describe(name="Your existing name in the poll (defaults to your Discord display name)",
-                           answer="What to vote for the next date")
-    @app_commands.choices(answer=[
-        app_commands.Choice(name="✅ yes", value=YES),
-        app_commands.Choice(name="🤷 if need be", value=IF_NEED_BE),
-        app_commands.Choice(name="❌ no", value=NO),
-    ])
-    async def volley_join(self, interaction: discord.Interaction, name: str | None = None,
-                          answer: app_commands.Choice[str] | None = None):
+    @app_commands.command(name="volley_join", description="Sign-up form for the next volleyball date on nuudel")
+    async def volley_join(self, interaction: discord.Interaction):
         await interaction.response.defer(thinking=True)
-        name = name or interaction.user.display_name
-        vote = answer.value if answer else YES
-        if not self.is_dev(interaction) and _name_key(name) not in JOINABLE_KEYS:
-            await interaction.followup.send(embed=discord.Embed(
-                title="Couldn't update the poll",
-                description=f"**{name}** can't be changed from Discord. Allowed: {', '.join(JOINABLE)}",
-                color=discord.Color.red()))
-            return
         try:
-            date, poll_name = await self.poll.vote_next(name, vote)
+            date, answers = await self.poll.overview()
         except (NuudelError, aiohttp.ClientError) as e:
             await interaction.followup.send(embed=discord.Embed(
-                title="Couldn't update the poll", description=str(e), color=discord.Color.red()))
+                title="Couldn't load the poll", description=str(e), color=discord.Color.red()))
             return
-        label = {YES: "✅ registered", IF_NEED_BE: "🤷 if need be", NO: "❌ can't go"}[vote]
-        day = "heute" if date.date() == dt.datetime.now(date.tzinfo).date() else f"am {date:%d.%m.%y}"
-        title = f"Volley Ball {day}" + (f" um {date:%H:%M}" if has_time(date) else "")
-        await interaction.followup.send(embed=discord.Embed(
-            title=title,
-            description=f"**{poll_name}** updated: {label}",
-            color=discord.Color.green()), view=VolleyBall())
-
-    @volley_join.autocomplete("name")
-    async def volley_join_name(self, interaction: discord.Interaction, current: str):
-        try:
-            names = await self.poll.participants()
-        except Exception:
-            return []
-        if not self.is_dev(interaction):
-            names = [n for n in names if _name_key(n) in JOINABLE_KEYS]
-        current = current.casefold()
-        return [app_commands.Choice(name=n, value=n) for n in names if current in n.casefold()][:25]
-
-    @staticmethod
-    def is_dev(interaction: discord.Interaction) -> bool:
-        return str(interaction.user.id) == (os.getenv("DISCORD_DEV_ID1") or "").strip()
+        names = [n for n in answers if name_key(n) in JOINABLE_KEYS]
+        await interaction.followup.send(embed=join_embed(date, answers), view=VolleyJoinView(self.poll, names))
