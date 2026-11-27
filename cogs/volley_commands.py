@@ -1,4 +1,4 @@
-from discord.ext import commands
+from discord.ext import commands, tasks
 from discord import app_commands
 from views.volleyball_view import (Volley as VolleyBall, VolleyJoinView, POLL_URL, JOINABLE_KEYS,
                                   name_key, join_embed)
@@ -8,6 +8,17 @@ import aiohttp
 import pandas
 import os
 import datetime as dt
+from zoneinfo import ZoneInfo
+
+# Weekly sign-up form: Wednesdays 08:00 German time (CET in winter, CEST in summer).
+FORM_CHANNEL_ID = 1223347696811905258
+FORM_TZ = ZoneInfo("Europe/Berlin")
+FORM_WEEKDAY = 2  # Monday == 0
+FORM_HOUR = 8
+# 08:00 Berlin is 07:00 UTC in winter and 06:00 UTC in summer; wake at both and
+# post only when it really is 08:00 in Berlin, so DST changes need no special handling.
+FORM_CHECK_TIMES = [dt.time(6, 0, tzinfo=dt.timezone.utc), dt.time(7, 0, tzinfo=dt.timezone.utc)]
+
 
 class Volley(commands.Cog):
     losers = ["Max W.", "Nicholas B", "Alexander", "Mathias B"]
@@ -24,6 +35,32 @@ class Volley(commands.Cog):
     async def cog_load(self):
         # Keep the buttons of earlier /volley_join forms working after a restart.
         self.bot.add_view(VolleyJoinView(self.poll))
+        self.weekly_form.start()
+
+    async def cog_unload(self):
+        self.weekly_form.cancel()
+
+    async def build_form(self) -> tuple[discord.Embed, VolleyJoinView]:
+        """The /volley_join form for the next date. Raises NuudelError/aiohttp.ClientError."""
+        date, answers = await self.poll.overview()
+        names = [n for n in answers if name_key(n) in JOINABLE_KEYS]
+        return join_embed(date, answers), VolleyJoinView(self.poll, names)
+
+    @tasks.loop(time=FORM_CHECK_TIMES)
+    async def weekly_form(self):
+        now = dt.datetime.now(FORM_TZ)
+        if now.weekday() != FORM_WEEKDAY or now.hour != FORM_HOUR:
+            return
+        try:
+            channel = self.bot.get_channel(FORM_CHANNEL_ID) or await self.bot.fetch_channel(FORM_CHANNEL_ID)
+            embed, view = await self.build_form()
+            await channel.send(embed=embed, view=view)
+        except (NuudelError, aiohttp.ClientError, discord.HTTPException) as e:
+            print(f"weekly volleyball form failed: {e!r}")
+
+    @weekly_form.before_loop
+    async def before_weekly_form(self):
+        await self.bot.wait_until_ready()
     
     # /volley
     def volley_embed(self) -> discord. Embed:
@@ -74,10 +111,9 @@ class Volley(commands.Cog):
     async def volley_join(self, interaction: discord.Interaction):
         await interaction.response.defer(thinking=True)
         try:
-            date, answers = await self.poll.overview()
+            embed, view = await self.build_form()
         except (NuudelError, aiohttp.ClientError) as e:
             await interaction.followup.send(embed=discord.Embed(
                 title="Couldn't load the poll", description=str(e), color=discord.Color.red()))
             return
-        names = [n for n in answers if name_key(n) in JOINABLE_KEYS]
-        await interaction.followup.send(embed=join_embed(date, answers), view=VolleyJoinView(self.poll, names))
+        await interaction.followup.send(embed=embed, view=view)

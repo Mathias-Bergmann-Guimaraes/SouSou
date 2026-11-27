@@ -37,7 +37,7 @@ def event_when(date: dt.datetime) -> str:
 
 def join_embed(date: dt.datetime | None, answers: dict[str, str]) -> discord.Embed:
     """Sign-up form embed with the attendance of the whitelisted names for `date`."""
-    instructions = "Pick your name below, then click ✅ / 🤷 / ❌ to answer for this date."
+    instructions = "Pick your name below, then click 🙆 / 🤷 / 🙅 to answer for this date."
     embed = discord.Embed(
         title="Volley Ball",
         description=f"{event_when(date)}\n\n{instructions}" if date else instructions,
@@ -93,9 +93,10 @@ class VolleyJoinView(discord.ui.View):
         self.selected: dict[int, str] = {}   # discord user id -> chosen poll name
         self.add_item(NameSelect(names or JOINABLE))
         for vote, emoji, label, style in [
-            (YES, "✅", "Yes", discord.ButtonStyle.success),
+            (YES, "🙆", "Yes", discord.ButtonStyle.success),
             (IF_NEED_BE, "🤷", "If need be", discord.ButtonStyle.secondary),
-            (NO, "❌", "No", discord.ButtonStyle.danger),
+            # Not ❌: a red cross on the red (danger) button is barely visible.
+            (NO, "🙅", "No", discord.ButtonStyle.danger),
         ]:
             button = discord.ui.Button(label=label, emoji=emoji, style=style,
                                        custom_id=f"volley_join:{vote}", row=1)
