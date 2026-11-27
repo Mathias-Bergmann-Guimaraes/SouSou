@@ -7,7 +7,7 @@ import sqlite3
 
 
 load_dotenv()
-TOKEN = os.getenv('DISCORD_TOKEN_DEV')
+TOKEN = os.getenv('DISCORD_TOKEN')
 data_base_utils = DataBase(sqlite3.connect("userdata.db"))
 
 class SouSouBot(commands.Bot):
