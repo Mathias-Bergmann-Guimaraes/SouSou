@@ -1,4 +1,13 @@
+
+# local database
+userdata.db
+
+# .env
 .env
 
-credentials.json
+# cache
+**/__pycache__/
+
+# json
 token.json
+credentials.json

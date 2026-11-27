@@ -63,7 +63,7 @@ def get_time_range_for_day(date):
   time_max = end_of_day.isoformat() + 'Z'
   return time_min, time_max
         
-def getEventByDate(date):
+def get_event_by_date(date):
   service = get_credentials()
   
   time_min, time_max = get_time_range_for_day(date)
@@ -88,5 +88,3 @@ def getEventByDate(date):
   except Exception as e:
     print("error: ", e)
 
-def getToday(date):
-  print("SUS")

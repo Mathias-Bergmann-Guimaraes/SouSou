@@ -1,52 +1,32 @@
 import discord
-from discord import app_commands
+from discord.ext import commands
 import os
 from dotenv import load_dotenv
-from googleCalendar import getEventByDate
-import datetime as dt
+from utils.database_utils import DataBase
+import sqlite3
+
 
 load_dotenv()
-TOKEN = os.getenv('DISCORD_TOKEN')
+TOKEN = os.getenv('DISCORD_TOKEN_DEV')
+data_base_utils = DataBase(sqlite3.connect("userdata.db"))
 
-class SouSouBot(discord.Client):
+class SouSouBot(commands.Bot):
     def __init__(self):
         intents = discord.Intents.all()
-        super().__init__(intents=intents)
-        self.tree = app_commands.CommandTree(self)
+        super().__init__(command_prefix="!",intents=intents)
 
     async def setup_hook(self):
+        from cogs.schedule_commands import Schedule
+        from cogs.volley_commands import Volley
+        from cogs.stocks_commands import Stocks
+        await self.add_cog(Schedule(self, data_base_utils))
+        await self.add_cog(Volley(self))
+        await self.add_cog(Stocks(self))
         await self.tree.sync()
+        
 
     async def on_ready(self):
-        print("GAE")
+        print("bot started")
         
-def format_time(date):
-    try:
-        
-        event_date = dt.datetime.fromisoformat(date).time()
-        return event_date.strftime("%H:%M")
-    except ValueError:
-        return "Invalid Time Format"
-
-bot = SouSouBot()
-
-@bot.tree.command(name="unimorgen")
-async def test(interaction:discord.Interaction):
-    today = dt.datetime.now().date() + dt.timedelta(days=1)
-    events = getEventByDate(today)
-    embed = discord.Embed(
-        title=f"Schedule for {today}",
-        description="test123",
-    )
-    for event in events:
-        summary = event.get('summary', 'No Title')
-        time = format_time(event.get('start', {}).get('dateTime'))
-        place = event.get('location')
-        embed.add_field(name=summary,value=f"um {time}\n {place}",inline=False)
-    print(events)
-    await interaction.response.send_message(embed=embed)
-    
-@bot.tree.command(name="test2")
-async def test2(interaction:discord.Interaction):
-    await interaction.response.send_message("test2")
-bot.run(TOKEN)
+print(TOKEN)
+SouSouBot().run(TOKEN)
