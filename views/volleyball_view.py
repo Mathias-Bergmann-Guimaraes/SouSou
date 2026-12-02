@@ -82,6 +82,8 @@ class NameSelect(discord.ui.Select):
     async def callback(self, interaction: discord.Interaction):
         self.view.selected[interaction.user.id] = self.values[0]
         await interaction.response.defer()
+        # Also picks up answers changed on the nuudel website since the form was posted.
+        await self.view.refresh(interaction)
 
 
 class VolleyJoinView(discord.ui.View):
@@ -121,7 +123,10 @@ class VolleyJoinView(discord.ui.View):
                 color=discord.Color.red()), ephemeral=True)
             return
 
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        # Deferred update: the interaction's "original response" is now the form message itself,
+        # so refresh() can edit it with the interaction token. message.edit() would need the bot
+        # to have View Channel there, and failed with 403 Missing Access.
+        await interaction.response.defer()
         try:
             date, poll_name = await self.poll.vote_next(name, vote)
         except (NuudelError, aiohttp.ClientError) as e:
@@ -134,11 +139,15 @@ class VolleyJoinView(discord.ui.View):
             title="Volley Ball",
             description=f"{event_when(date)}\n**{poll_name}** updated: {LABELS[vote]}",
             color=discord.Color.green()), ephemeral=True)
+        await self.refresh(interaction)
 
-        # Refresh the attendance list on the shared form message.
-        if interaction.message:
-            try:
-                date, answers = await self.poll.overview()
-                await interaction.message.edit(embed=join_embed(date, answers))
-            except (NuudelError, aiohttp.ClientError, discord.HTTPException):
-                pass
+    async def refresh(self, interaction: discord.Interaction):
+        """Redraw the attendance list on the form message from the poll's current state.
+
+        Call only after interaction.response.defer() (a deferred update).
+        """
+        try:
+            date, answers = await self.poll.overview()
+            await interaction.edit_original_response(embed=join_embed(date, answers))
+        except (NuudelError, aiohttp.ClientError, discord.HTTPException) as e:
+            print(f"volleyball form refresh failed: {e!r}")
