@@ -83,7 +83,13 @@ class NameSelect(discord.ui.Select):
         self.view.selected[interaction.user.id] = self.values[0]
         await interaction.response.defer()
         # Also picks up answers changed on the nuudel website since the form was posted.
-        await self.view.refresh(interaction)
+        # Editing the message clears the menu's selection on screen (the pick itself is kept
+        # in `selected`), so refresh() skips the edit when nothing changed, and when it did
+        # change, tell the user their pick still counts.
+        if await self.view.refresh(interaction):
+            await interaction.followup.send(
+                f"Answering as **{self.values[0]}**. The list was just updated, which resets the "
+                f"menu, but your pick is saved: click 🙆 / 🤷 / 🙅 to answer.", ephemeral=True)
 
 
 class VolleyJoinView(discord.ui.View):
@@ -141,13 +147,24 @@ class VolleyJoinView(discord.ui.View):
             color=discord.Color.green()), ephemeral=True)
         await self.refresh(interaction)
 
-    async def refresh(self, interaction: discord.Interaction):
+    async def refresh(self, interaction: discord.Interaction) -> bool:
         """Redraw the attendance list on the form message from the poll's current state.
 
-        Call only after interaction.response.defer() (a deferred update).
+        Call only after interaction.response.defer() (a deferred update). Leaves the message
+        alone if the list is unchanged. Returns True if the message was edited.
         """
         try:
             date, answers = await self.poll.overview()
-            await interaction.edit_original_response(embed=join_embed(date, answers))
+            embed = join_embed(date, answers)
+            shown = interaction.message.embeds if interaction.message else []
+            if shown and _embed_text(shown[0]) == _embed_text(embed):
+                return False
+            await interaction.edit_original_response(embed=embed)
+            return True
         except (NuudelError, aiohttp.ClientError, discord.HTTPException) as e:
             print(f"volleyball form refresh failed: {e!r}")
+            return False
+
+
+def _embed_text(embed: discord.Embed) -> tuple:
+    return (embed.title, embed.description, [(f.name, f.value) for f in embed.fields])
