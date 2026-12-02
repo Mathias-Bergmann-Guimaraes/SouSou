@@ -20,6 +20,22 @@ FORM_HOUR = 8
 FORM_CHECK_TIMES = [dt.time(6, 0, tzinfo=dt.timezone.utc), dt.time(7, 0, tzinfo=dt.timezone.utc)]
 
 
+def form_test_at() -> dt.datetime | None:
+    """One-off extra post for testing: VOLLEY_FORM_TEST_AT="YYYY-MM-DD HH:MM" (Berlin time) in .env.
+
+    Read when the cog loads, so set it before (re)starting the bot. A full date, so a value
+    left in .env never fires again.
+    """
+    value = os.getenv("VOLLEY_FORM_TEST_AT")
+    if not value:
+        return None
+    try:
+        return dt.datetime.strptime(value.strip(), "%Y-%m-%d %H:%M").replace(tzinfo=FORM_TZ)
+    except ValueError:
+        print(f"ignoring VOLLEY_FORM_TEST_AT={value!r}: expected YYYY-MM-DD HH:MM")
+        return None
+
+
 class Volley(commands.Cog):
     losers = ["Max W.", "Nicholas B", "Alexander", "Mathias B"]
     translation ={
@@ -35,6 +51,11 @@ class Volley(commands.Cog):
     async def cog_load(self):
         # Keep the buttons of earlier /volley_join forms working after a restart.
         self.bot.add_view(VolleyJoinView(self.poll))
+        self.test_at = form_test_at()
+        if self.test_at and self.test_at > dt.datetime.now(FORM_TZ):
+            test_time = self.test_at.astimezone(dt.timezone.utc).timetz()
+            self.weekly_form.change_interval(time=FORM_CHECK_TIMES + [test_time])
+            print(f"weekly volleyball form: extra test post at {self.test_at:%Y-%m-%d %H:%M} Berlin")
         self.weekly_form.start()
 
     async def cog_unload(self):
@@ -49,12 +70,16 @@ class Volley(commands.Cog):
     @tasks.loop(time=FORM_CHECK_TIMES)
     async def weekly_form(self):
         now = dt.datetime.now(FORM_TZ)
-        if now.weekday() != FORM_WEEKDAY or now.hour != FORM_HOUR:
+        weekly = now.weekday() == FORM_WEEKDAY and now.hour == FORM_HOUR
+        # Within a minute either way, in case the loop wakes a hair early or late.
+        test = self.test_at is not None and abs((now - self.test_at).total_seconds()) < 60
+        if not (weekly or test):
             return
         try:
             channel = self.bot.get_channel(FORM_CHANNEL_ID) or await self.bot.fetch_channel(FORM_CHANNEL_ID)
             embed, view = await self.build_form()
             await channel.send(embed=embed, view=view)
+            print(f"weekly volleyball form posted to #{channel}")
         except (NuudelError, aiohttp.ClientError, discord.HTTPException) as e:
             print(f"weekly volleyball form failed: {e!r}")
 
