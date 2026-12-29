@@ -35,16 +35,24 @@ def event_when(date: dt.datetime) -> str:
     return f"📅 {discord.utils.format_dt(date, 'D')} ({discord.utils.format_dt(date, 'R')})"
 
 
+def no_session_embed() -> discord.Embed:
+    """Shown instead of the sign-up form when the poll has no upcoming date."""
+    return discord.Embed(
+        title="🏐 No volleyball this Friday",
+        description="There is no volleyball session planned for this Friday.",
+        color=discord.Color.light_grey())
+
+
 def join_embed(date: dt.datetime | None, answers: dict[str, str]) -> discord.Embed:
     """Sign-up form embed with the attendance of the whitelisted names for `date`."""
+    if date is None:
+        return no_session_embed()
+
     instructions = "Pick your name below, then click 🙆 / 🤷 / 🙅 to answer for this date."
     embed = discord.Embed(
         title="Volley Ball",
-        description=f"{event_when(date)}\n\n{instructions}" if date else instructions,
+        description=f"{event_when(date)}\n\n{instructions}",
         color=discord.Color.blurple())
-    if date is None:
-        embed.add_field(name="No upcoming date", value="There is no volleyball planned in the poll.")
-        return embed
 
     by_key = {name_key(n): n for n in answers}
     lines = []
@@ -72,6 +80,16 @@ class Volley(discord.ui.View):
         super().__init__(timeout=None)
         button = discord.ui.Button(label='Register', style=discord.ButtonStyle.url, url=POLL_URL)
         self.add_item(button)
+
+
+class NoSessionView(discord.ui.View):
+    """Goes with no_session_embed(): nothing to sign up for, so only a link to the poll."""
+
+    def __init__(self):
+        super().__init__(timeout=None)
+        if POLL_URL:
+            self.add_item(discord.ui.Button(label="Open poll", style=discord.ButtonStyle.url,
+                                            url=POLL_URL))
 
 
 class NameSelect(discord.ui.Select):

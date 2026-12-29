@@ -1,7 +1,7 @@
 from discord.ext import commands, tasks
 from discord import app_commands
-from views.volleyball_view import (Volley as VolleyBall, VolleyJoinView, POLL_URL, JOINABLE_KEYS,
-                                  name_key, join_embed)
+from views.volleyball_view import (Volley as VolleyBall, VolleyJoinView, NoSessionView, POLL_URL,
+                                  JOINABLE_KEYS, name_key, join_embed, no_session_embed)
 from utils.nuudel_utils import NuudelPoll, NuudelError
 import discord
 import aiohttp
@@ -61,9 +61,14 @@ class Volley(commands.Cog):
     async def cog_unload(self):
         self.weekly_form.cancel()
 
-    async def build_form(self) -> tuple[discord.Embed, VolleyJoinView]:
-        """The /volley_join form for the next date. Raises NuudelError/aiohttp.ClientError."""
+    async def build_form(self) -> tuple[discord.Embed, discord.ui.View]:
+        """The /volley_join form for the next date, or a "no session" card if there is none.
+
+        Raises NuudelError/aiohttp.ClientError.
+        """
         date, answers = await self.poll.overview()
+        if date is None:
+            return no_session_embed(), NoSessionView()
         names = [n for n in answers if name_key(n) in JOINABLE_KEYS]
         return join_embed(date, answers), VolleyJoinView(self.poll, names)
 
